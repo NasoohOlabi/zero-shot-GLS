@@ -94,13 +94,16 @@ class OfficialZglsEngine:
         digest = hashlib.sha256(f"{prompt}\0{secret}".encode()).digest()
         return int.from_bytes(digest[:4], "big")
 
-    @staticmethod
-    def prompt_hash(prompt: str) -> str:
-        return hashlib.sha256(prompt.encode()).hexdigest()
+    def effective_prompt(self, prompt: str) -> str:
+        return self.model.apply_template(prompt)
+
+    def prompt_hash(self, prompt: str) -> str:
+        return hashlib.sha256(self.effective_prompt(prompt).encode()).hexdigest()
 
     def hide(self, prompt: str, secret: str, params: EgsParameters) -> dict[str, Any]:
         bits = frame_secret(secret)
-        prompt_tokens = self.model.tokenize(prompt, add_special=True)
+        effective_prompt = self.effective_prompt(prompt)
+        prompt_tokens = self.model.tokenize(effective_prompt, add_special=True)
         prompt_ids = torch.tensor([prompt_tokens], dtype=torch.long)
         out_ids, truncated, used_bits, ppl = hide_extract.hide_bits_with_prompt_ids_by_egs(
             self.model,
@@ -120,7 +123,7 @@ class OfficialZglsEngine:
             "stegotext": stegotext,
             "stego_token_ids": stego_tokens,
             "context_seed": self.context_seed(prompt, secret),
-            "effective_prompt_hash": self.prompt_hash(prompt),
+            "effective_prompt_hash": hashlib.sha256(effective_prompt.encode()).hexdigest(),
             "used_bits": int(used_bits),
             "target_bits": len(bits),
             "bpw_estimate": len(bits) / max(1, len(stego_tokens)),
@@ -134,7 +137,8 @@ class OfficialZglsEngine:
     def reveal(
         self, prompt: str, stegotext: str, stego_token_ids: list[int] | None, params: EgsParameters
     ) -> dict[str, Any]:
-        prompt_tokens = self.model.tokenize(prompt, add_special=True)
+        effective_prompt = self.effective_prompt(prompt)
+        prompt_tokens = self.model.tokenize(effective_prompt, add_special=True)
         stego_tokens = stego_token_ids or self.model.tokenize(stegotext, add_special=False)
         prompt_ids = torch.tensor([prompt_tokens], dtype=torch.long)
         hide_ids = torch.tensor([prompt_tokens + stego_tokens], dtype=torch.long)
@@ -155,7 +159,7 @@ class OfficialZglsEngine:
             "decode_ok": bool(path_ok),
             "raw_bits_len": len(bits),
             "warnings": [] if path_ok else ["extractor could not follow stegotext path completely"],
-            "effective_prompt_hash": self.prompt_hash(prompt),
+            "effective_prompt_hash": hashlib.sha256(effective_prompt.encode()).hexdigest(),
             "mode": params.mode,
             "params_used": params.as_dict(),
         }

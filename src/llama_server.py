@@ -62,6 +62,20 @@ class LlamaServerModel:
             raise RuntimeError("llama-server /detokenize omitted content")
         return content
 
+    def apply_template(self, prompt: str) -> str:
+        result = self._post(
+            "/apply-template",
+            {
+                "messages": [{"role": "user", "content": prompt}],
+                "add_generation_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
+        formatted = result.get("prompt")
+        if not isinstance(formatted, str) or not formatted:
+            raise RuntimeError("llama-server /apply-template omitted prompt")
+        return formatted
+
     @staticmethod
     def _top_probabilities(result: dict[str, Any]) -> list[dict[str, Any]]:
         rows = result.get("probs") or result.get("completion_probabilities")

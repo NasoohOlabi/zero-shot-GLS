@@ -49,3 +49,13 @@ def test_adapter_builds_sparse_logits(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_top_probability_parser_accepts_legacy_name() -> None:
     result = {"completion_probabilities": [{"top_probs": [{"id": 1, "prob": 1.0}]}]}
     assert LlamaServerModel._top_probabilities(result) == [{"id": 1, "prob": 1.0}]
+
+
+def test_apply_template_returns_formatted_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        llama_server.requests,
+        "post",
+        lambda *args, **kwargs: FakeResponse({"prompt": "<user>Hello</user><assistant>"}),
+    )
+    model = LlamaServerModel("http://server", vocab_size=6, eos_token_id=5)
+    assert model.apply_template("Hello") == "<user>Hello</user><assistant>"
