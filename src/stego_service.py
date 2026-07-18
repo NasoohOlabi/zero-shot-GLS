@@ -120,6 +120,8 @@ class OfficialZglsEngine:
             complete_sent=complete_sent,
         )
         stego_tokens = [int(item) for item in out_ids[0, len(prompt_tokens) :].tolist()]
+        if stego_tokens and stego_tokens[-1] == self.model.config.eos_token_id:
+            stego_tokens.pop()
         stegotext = self.model.detokenize(stego_tokens)
         return {
             "stegotext": stegotext,
