@@ -29,13 +29,15 @@ def frame_secret(secret: str) -> ConstBitStream:
 
 
 def unframe_secret(bits: ConstBitStream) -> tuple[str, int]:
-    if len(bits) < HEADER_BITS:
-        raise ValueError(f"incomplete payload header: need {HEADER_BITS}, got {len(bits)}")
-    payload_bytes = bits.peek(f"uint:{HEADER_BITS}")
+    stream = ConstBitStream(bits)
+    stream.pos = 0
+    if len(stream) < HEADER_BITS:
+        raise ValueError(f"incomplete payload header: need {HEADER_BITS}, got {len(stream)}")
+    payload_bytes = stream.peek(f"uint:{HEADER_BITS}")
     needed = HEADER_BITS + payload_bytes * 8
-    if len(bits) < needed:
-        raise ValueError(f"incomplete payload bits: need {needed}, got {len(bits)}")
-    payload = bits[HEADER_BITS:needed].bytes
+    if len(stream) < needed:
+        raise ValueError(f"incomplete payload bits: need {needed}, got {len(stream)}")
+    payload = stream[HEADER_BITS:needed].bytes
     try:
         return payload.decode("utf-8"), payload_bytes
     except UnicodeDecodeError as exc:

@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from bitstring import ConstBitStream
+from bitstring import BitStream, ConstBitStream
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -17,6 +17,12 @@ def test_payload_frame_round_trip_utf8() -> None:
     secret, payload_bytes = unframe_secret(framed)
     assert secret == "hello مرحبا"
     assert payload_bytes == len(secret.encode("utf-8"))
+
+
+def test_unframe_ignores_input_cursor_position() -> None:
+    framed = BitStream(frame_secret("hello"))
+    framed.pos = len(framed)
+    assert unframe_secret(framed) == ("hello", 5)
 
 
 def test_unframe_rejects_incomplete_payload() -> None:

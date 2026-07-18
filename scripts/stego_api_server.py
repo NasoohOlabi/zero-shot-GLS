@@ -199,7 +199,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--server-model", required=True)
     parser.add_argument("--server-version", required=True)
     parser.add_argument("--vocab-size", type=int, default=248320)
-    parser.add_argument("--eos-token-id", type=int, default=248044)
+    parser.add_argument("--eos-token-id", type=int, default=248046)
     parser.add_argument("--n-probs", type=int, default=512)
     parser.add_argument("--egs-mode", choices=["block", "huffman"], default="huffman")
     parser.add_argument("--threshold", type=float, default=0.005)
