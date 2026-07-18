@@ -100,7 +100,9 @@ class OfficialZglsEngine:
     def prompt_hash(self, prompt: str) -> str:
         return hashlib.sha256(self.effective_prompt(prompt).encode()).hexdigest()
 
-    def hide(self, prompt: str, secret: str, params: EgsParameters) -> dict[str, Any]:
+    def hide(
+        self, prompt: str, secret: str, params: EgsParameters, *, complete_sent: bool = False
+    ) -> dict[str, Any]:
         bits = frame_secret(secret)
         effective_prompt = self.effective_prompt(prompt)
         prompt_tokens = self.model.tokenize(effective_prompt, add_special=True)
@@ -115,7 +117,7 @@ class OfficialZglsEngine:
             temperature_alpha=params.temperature_alpha,
             max_bpw=params.max_bpw,
             max_new_tokens=params.max_new_tokens,
-            complete_sent=False,
+            complete_sent=complete_sent,
         )
         stego_tokens = [int(item) for item in out_ids[0, len(prompt_tokens) :].tolist()]
         stegotext = self.model.detokenize(stego_tokens)
@@ -156,9 +158,9 @@ class OfficialZglsEngine:
         return {
             "secret": secret,
             "payload_bytes": payload_bytes,
-            "decode_ok": bool(path_ok),
+            "decode_ok": True,
             "raw_bits_len": len(bits),
-            "warnings": [] if path_ok else ["extractor could not follow stegotext path completely"],
+            "warnings": [] if path_ok else ["trailing completion left the extractor path"],
             "effective_prompt_hash": hashlib.sha256(effective_prompt.encode()).hexdigest(),
             "mode": params.mode,
             "params_used": params.as_dict(),

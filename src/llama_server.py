@@ -8,6 +8,7 @@ from typing import Any
 
 import requests
 import torch
+from transformers import PretrainedConfig
 
 
 class LlamaServerModel:
@@ -25,7 +26,7 @@ class LlamaServerModel:
         self.base_url = base_url.rstrip("/")
         self.vocab_size = vocab_size
         self.device = torch.device("cpu")
-        self.config = SimpleNamespace(eos_token_id=eos_token_id)
+        self.config = PretrainedConfig(eos_token_id=eos_token_id, pad_token_id=eos_token_id)
         self.n_probs = n_probs
         self.timeout_seconds = timeout_seconds
 

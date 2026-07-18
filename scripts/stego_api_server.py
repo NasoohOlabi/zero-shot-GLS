@@ -117,7 +117,12 @@ def create_app(engine: OfficialZglsEngine, defaults: EgsParameters) -> FastAPI:
     @app.post("/hide")
     def hide(request: HideRequest) -> dict[str, Any]:
         try:
-            result = engine.hide(request.prompt, request.secret, _params(request, defaults))
+            result = engine.hide(
+                request.prompt,
+                request.secret,
+                _params(request, defaults),
+                complete_sent=request.complete_sent,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
@@ -158,7 +163,13 @@ def create_app(engine: OfficialZglsEngine, defaults: EgsParameters) -> FastAPI:
             try:
                 secret = deterministic_secret(payload_bits, request.payload_seed)
                 hidden = _accepted_quality(
-                    engine.hide(request.prompt, secret, params), request.quality_max_words
+                    engine.hide(
+                        request.prompt,
+                        secret,
+                        params,
+                        complete_sent=request.complete_sent,
+                    ),
+                    request.quality_max_words,
                 )
                 revealed = engine.reveal(
                     request.prompt, hidden["stegotext"], hidden["stego_token_ids"], params
