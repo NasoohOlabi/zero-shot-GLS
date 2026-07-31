@@ -16,6 +16,7 @@ import random
 import re
 import statistics
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -57,6 +58,23 @@ MALFORMED_PUNCT_RE = re.compile(
     r"\([^)]*(?i:do\s+not)[^)]*\))",
 )
 MOJIBAKE_RE = re.compile(r"(?:â.|Ã.|Â.|�)")
+# Typographic punctuation is ordinary English, not an encoding defect, so it is
+# folded to ASCII before scoring instead of being rejected.
+PUNCT_FOLD_MAP = {
+    0x2018: "'",
+    0x2019: "'",
+    0x201C: '"',
+    0x201D: '"',
+    0x2026: "...",
+    0x2013: "-",
+    0x2014: "-",
+    0x00A0: " ",
+}
+# Tab/newline/carriage return are layout whitespace, not broken encoding.
+ALLOWED_CONTROL_CHARS = frozenset("\t\n\r")
+DEFAULT_MIN_WORDS = 8
+DEFAULT_MAX_WORDS = 60
+DEFAULT_MAX_BIGRAM_REPEAT = 3
 
 
 class ZGLSError(RuntimeError):
@@ -94,7 +112,7 @@ class ZGLSConfig:
     n_cover: int = 2
     quality_max_retries: int = 4
     quality_min_words: int = 8
-    quality_max_words: int = 40
+    quality_max_words: int = 60
     quality_max_repetition_ratio: float = 0.65
     quality_max_single_token_share: float = 0.35
     prompt_cfg_path: str = str(DEFAULT_PROMPT_CFG_PATH)
@@ -482,7 +500,25 @@ def framed_bits_to_payload(bits: ConstBitStream) -> tuple[str, int]:
     return text, payload_bit_length // 8
 
 
-def repetition_metrics(text: str) -> dict[str, float | int]:
+def normalize_for_quality(text: str) -> str:
+    """NFKC-normalize and fold typographic punctuation to ASCII before scoring."""
+
+    return unicodedata.normalize("NFKC", text).translate(PUNCT_FOLD_MAP)
+
+
+def count_replacement_chars(text: str) -> int:
+    """Count genuinely broken characters: U+FFFD plus non-whitespace controls."""
+
+    return sum(
+        1
+        for ch in text
+        if ch == "�"
+        or (ch not in ALLOWED_CONTROL_CHARS and unicodedata.category(ch) == "Cc")
+    )
+
+
+def repetition_metrics(raw_text: str) -> dict[str, float | int]:
+    text = normalize_for_quality(raw_text)
     words = WORD_RE.findall(text.lower())
     structural_artifacts = STRUCTURAL_ARTIFACT_RE.findall(text)
     prompt_echoes = PROMPT_ECHO_RE.findall(text)
@@ -490,6 +526,7 @@ def repetition_metrics(text: str) -> dict[str, float | int]:
     malformed_punctuation = MALFORMED_PUNCT_RE.findall(text)
     mojibake_artifacts = MOJIBAKE_RE.findall(text)
     unbalanced_quote_count = text.count('"') % 2
+    replacement_chars = count_replacement_chars(text)
     if not words:
         return {
             "word_count": 0,
@@ -502,6 +539,7 @@ def repetition_metrics(text: str) -> dict[str, float | int]:
             "malformed_punctuation_count": len(malformed_punctuation),
             "mojibake_artifact_count": len(mojibake_artifacts),
             "unbalanced_quote_count": unbalanced_quote_count,
+            "replacement_char_count": replacement_chars,
             "terminal_punctuation": False,
             "has_non_ascii": int(not text.isascii()),
         }
@@ -519,6 +557,7 @@ def repetition_metrics(text: str) -> dict[str, float | int]:
         "malformed_punctuation_count": len(malformed_punctuation),
         "mojibake_artifact_count": len(mojibake_artifacts),
         "unbalanced_quote_count": unbalanced_quote_count,
+        "replacement_char_count": replacement_chars,
         "terminal_punctuation": bool(TERMINAL_PUNCT_RE.search(text)),
         "has_non_ascii": int(not text.isascii()),
     }
@@ -527,24 +566,28 @@ def repetition_metrics(text: str) -> dict[str, float | int]:
 def quality_pass(
     metrics: dict[str, Any],
     *,
-    min_words: int = 8,
-    max_words: int = 40,
+    min_words: int = DEFAULT_MIN_WORDS,
+    max_words: int = DEFAULT_MAX_WORDS,
     max_repetition_ratio: float,
     max_single_token_share: float,
+    max_bigram_repeat: int = DEFAULT_MAX_BIGRAM_REPEAT,
 ) -> bool:
+    # ``has_non_ascii`` stays in the metrics as a diagnostic but is no longer a
+    # gate: typographic punctuation is folded to ASCII before scoring, and real
+    # encoding breakage is caught by ``replacement_char_count``.
     return (
         metrics["word_count"] >= min_words
         and metrics["word_count"] <= max_words
         and metrics["repetition_ratio"] <= max_repetition_ratio
         and metrics["single_token_share"] <= max_single_token_share
-        and metrics["max_bigram_repeat"] <= 1
+        and metrics["max_bigram_repeat"] <= max_bigram_repeat
         and metrics["structural_artifact_count"] == 0
         and metrics["prompt_echo_count"] == 0
         and metrics["meta_artifact_count"] == 0
         and metrics["malformed_punctuation_count"] == 0
         and metrics["mojibake_artifact_count"] == 0
         and metrics["unbalanced_quote_count"] == 0
-        and metrics["has_non_ascii"] == 0
+        and metrics["replacement_char_count"] == 0
         and metrics["terminal_punctuation"]
     )
 

@@ -402,7 +402,7 @@ def _help_payload(cfg: ZGLSConfig, client: ZGLSClient) -> dict:
                 "malformed punctuation",
                 "mojibake artifacts",
                 "unbalanced quotes",
-                "non-ASCII visible stegotext",
+                "replacement/control characters (U+FFFD or Cc)",
                 "missing terminal punctuation",
                 "truncated or under-filled payloads",
             ],
@@ -914,7 +914,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--n-cover", type=int, default=2)
     p.add_argument("--quality-max-retries", type=int, default=4)
     p.add_argument("--quality-min-words", type=int, default=8)
-    p.add_argument("--quality-max-words", type=int, default=40)
+    p.add_argument("--quality-max-words", type=int, default=60)
     p.add_argument("--quality-max-repetition-ratio", type=float, default=0.65)
     p.add_argument("--quality-max-single-token-share", type=float, default=0.35)
     p.add_argument("--threshold", type=float, default=1e-2)
