@@ -15,10 +15,12 @@ import math
 import random
 import re
 import statistics
+import subprocess
 import time
 import unicodedata
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -75,6 +77,38 @@ ALLOWED_CONTROL_CHARS = frozenset("\t\n\r")
 DEFAULT_MIN_WORDS = 8
 DEFAULT_MAX_WORDS = 60
 DEFAULT_MAX_BIGRAM_REPEAT = 3
+
+
+def _run_git(*args: str) -> str | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(ROOT), *args],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip()
+
+
+@lru_cache(maxsize=1)
+def git_provenance() -> dict[str, Any]:
+    """Resolve the build this process is running as, once per process.
+
+    Cached because /health is polled: shelling out to git on every call would
+    put a subprocess in the request path. Missing or unusable git yields nulls
+    rather than an error, so /health never fails over provenance.
+    """
+
+    commit = _run_git("rev-parse", "--short", "HEAD")
+    status = _run_git("status", "--porcelain")
+    return {
+        "git_commit": commit or None,
+        "git_dirty": (bool(status) if status is not None else None),
+    }
 
 
 class ZGLSError(RuntimeError):
@@ -870,8 +904,12 @@ class ZGLSClient:
         self.model.eval()
 
     def health(self) -> dict[str, Any]:
+        # Provenance: a benchmark result file must be attributable to a specific
+        # build and a specific threshold set, otherwise a rerun cannot tell which
+        # gate produced it.
         return {
             "status": "ok",
+            **git_provenance(),
             "backend": self.cfg.backend,
             "model": self.cfg.server_model,
             "seed": self.cfg.seed,
@@ -887,6 +925,9 @@ class ZGLSClient:
             "max_payload_bytes": MAX_PAYLOAD_BYTES,
             "quality_min_words": self.cfg.quality_min_words,
             "quality_max_words": self.cfg.quality_max_words,
+            "quality_max_repetition_ratio": self.cfg.quality_max_repetition_ratio,
+            "quality_max_single_token_share": self.cfg.quality_max_single_token_share,
+            "quality_max_bigram_repeat": DEFAULT_MAX_BIGRAM_REPEAT,
             "quality_max_retries": self.cfg.quality_max_retries,
             "max_new_tokens": self.cfg.max_new_tokens,
         }
