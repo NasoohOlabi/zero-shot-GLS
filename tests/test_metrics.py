@@ -109,7 +109,7 @@ def test_quality_gate_rejects_prompt_and_control_artifacts():
     )
 
 
-def test_quality_gate_rejects_mojibake_and_non_ascii():
+def test_quality_gate_rejects_mojibake_but_accepts_typography():
     mojibake = repetition_metrics("It is not about the money anymoreâ€”it is about being seen.")
     assert mojibake["mojibake_artifact_count"] > 0
     assert not quality_pass(
@@ -118,10 +118,41 @@ def test_quality_gate_rejects_mojibake_and_non_ascii():
         max_single_token_share=0.35,
     )
 
-    non_ascii = repetition_metrics("It is not about the money anymore—it is about being seen.")
-    assert non_ascii["has_non_ascii"] == 1
+    # Typographic punctuation is folded to ASCII before scoring instead of
+    # being rejected as "non-ASCII".
+    typography = repetition_metrics("It is not about the money anymore—it is about being seen.")
+    assert typography["has_non_ascii"] == 0
+    assert typography["replacement_char_count"] == 0
+    assert quality_pass(
+        typography,
+        max_repetition_ratio=0.65,
+        max_single_token_share=0.35,
+    )
+
+    # Remaining non-ASCII stays visible as a diagnostic without gating.
+    accented = repetition_metrics("We met at the café near the station and talked for an hour.")
+    assert accented["has_non_ascii"] == 1
+    assert quality_pass(
+        accented,
+        max_repetition_ratio=0.65,
+        max_single_token_share=0.35,
+    )
+
+
+def test_quality_gate_rejects_replacement_and_control_characters():
+    broken = repetition_metrics("The ending was quiet and it stayed with me for a� while.")
+    assert broken["replacement_char_count"] == 1
     assert not quality_pass(
-        non_ascii,
+        broken,
+        max_repetition_ratio=0.65,
+        max_single_token_share=0.35,
+    )
+
+    # Ordinary layout whitespace is not encoding breakage.
+    wrapped = repetition_metrics("The ending was quiet\nand it stayed with me for a while.")
+    assert wrapped["replacement_char_count"] == 0
+    assert quality_pass(
+        wrapped,
         max_repetition_ratio=0.65,
         max_single_token_share=0.35,
     )
@@ -148,21 +179,43 @@ def test_quality_gate_rejects_malformed_joins_and_repeated_bigrams():
         max_single_token_share=0.35,
     )
 
+    # Two or three repeats of a bigram are normal English and now pass; only
+    # degenerate repetition is rejected.
     repeated_bigram = repetition_metrics(
         "You can watch it over and over and find more jokes over and over."
     )
-    assert repeated_bigram["max_bigram_repeat"] > 1
-    assert not quality_pass(
+    assert repeated_bigram["max_bigram_repeat"] == 3
+    assert quality_pass(
         repeated_bigram,
+        max_repetition_ratio=0.65,
+        max_single_token_share=0.35,
+    )
+
+    degenerate_bigram = repetition_metrics(
+        "I watched it again and again and again and again and again yesterday."
+    )
+    assert degenerate_bigram["max_bigram_repeat"] > 3
+    assert not quality_pass(
+        degenerate_bigram,
         max_repetition_ratio=0.65,
         max_single_token_share=0.35,
     )
 
 
 def test_quality_gate_word_ceiling_is_configurable_for_capacity():
-    text = " ".join(f"word{i}" for i in range(45)) + "."
+    # The default ceiling is now 60 words; 45-word comments are ordinary human
+    # writing and must pass without an override.
+    typical = repetition_metrics(" ".join(f"word{i}" for i in range(45)) + ".")
+    assert typical["word_count"] == 45
+    assert quality_pass(
+        typical,
+        max_repetition_ratio=0.65,
+        max_single_token_share=0.35,
+    )
+
+    text = " ".join(f"word{i}" for i in range(75)) + "."
     metrics = repetition_metrics(text)
-    assert metrics["word_count"] == 45
+    assert metrics["word_count"] == 75
     assert not quality_pass(
         metrics,
         max_repetition_ratio=0.65,
@@ -170,7 +223,7 @@ def test_quality_gate_word_ceiling_is_configurable_for_capacity():
     )
     assert quality_pass(
         metrics,
-        max_words=60,
+        max_words=90,
         max_repetition_ratio=0.65,
         max_single_token_share=0.35,
     )
