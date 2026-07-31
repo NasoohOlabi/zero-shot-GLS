@@ -229,6 +229,103 @@ def test_quality_gate_word_ceiling_is_configurable_for_capacity():
     )
 
 
+# Hand-written comments in the register this gate is supposed to accept:
+# contractions, typographic apostrophes and ellipses, em dashes, bigrams such as
+# "of the" and "I think" repeating inside one comment, and lengths from ten to
+# fifty-odd words. The audited benchmark run rejected 23.3% of 914 real human
+# Reddit comments, which is what made the gate a measurement problem rather than
+# a quality control; the recalibrated gate has to accept nearly all of these.
+HUMAN_COMMENT_CORPUS = [
+    "I tried this last winter and it worked fine, but you really do need to let it rest overnight or the texture comes out weird.",
+    "Honestly the best part of the movie was the sound design, and the worst part of the movie was pretty much every line of dialogue.",
+    "Not gonna lie, I clicked on this expecting a total disaster and came away kind of impressed.",
+    "My landlord pulled the same thing last year… turns out he was legally required to give sixty days notice and just hoped nobody would bother checking.",
+    "I think it really depends on the group. I think most people just want someone to tell them where to be and when.",
+    "Ten years later and I still can’t get through the third act without crying like an idiot.",
+    "That’s an awful lot of money for something you’re realistically going to use twice and then leave in a cupboard.",
+    "The documentation is fine once you already know what you’re looking for, which is sort of the whole problem with it.",
+    "We drove out there on a Saturday and the queue was already around the block — worth it for the bread, not for the coffee.",
+    "Same, I gave up after the second season. The writing just fell off a cliff and nobody involved seemed to notice.",
+    "You’re not wrong, but I’d push back a little on the idea that everyone has the time or the money to do that.",
+    "My grandmother made this every Christmas and I have never once managed to get the pastry right. Something about her oven, maybe.",
+    "It’s wild how quickly that turned around. Six months ago everyone in here was calling it dead and now it’s the default recommendation.",
+    "Depends what you mean by cheap. Cheap as in under a hundred quid, or cheap as in you’ll be replacing it next year?",
+    "I’ve been using it daily for about eight months now and the battery is the only thing I’d actually complain about.",
+    "The trick is to salt the water way more than feels reasonable. Like, uncomfortably more. Everything else is just details.",
+    "Honestly? I liked it. Not going to defend it as high art, but I had a good time and that counts for something.",
+    "This is the third time this month the trains have been cancelled on that line and nobody at the company will give a straight answer.",
+    "I work in this field and most of what gets posted about it is either ten years out of date or straight-up invented.",
+    "Fair enough, though I’d argue the original still holds up better than people give it credit for.",
+    "Buy once, cry once. I spent way too long buying cheap versions of the same tool before I finally learned that lesson.",
+    "My cat does exactly this and the vet said it’s completely normal, which was reassuring right up until the bill arrived.",
+    "There’s a decent chance you just got a bad unit. Mine has been flawless for two years, and I’m not exactly gentle with it.",
+    "The pacing in the middle third is rough, I’ll give you that, but the ending pulled it back for me.",
+    "People keep saying the book is better and they’re right, but the film does one or two things the book never managed.",
+    "I moved here from a much bigger city and the thing that surprised me most was how early everything closes on a Sunday.",
+    "Genuinely one of the best decisions I’ve made. Took about a year to feel normal again, but I’d do it all over.",
+    "If it were that simple somebody would have done it already. Usually when something looks obvious there’s a boring regulatory reason it isn’t.",
+    "Try turning off the automatic updates first. Nine times out of ten that’s what’s eating your bandwidth in the background.",
+    "I don’t think that’s quite fair. The staff there are doing their best with a system that was clearly designed by someone who has never had to use it.",
+    "Lived there for six years. It’s a great place to be twenty-five and a fairly miserable place to be thirty-five.",
+    "This whole thread is a good reminder that most arguments online are two people using the same word to mean different things.",
+    "Ordered on a Tuesday, arrived on a Friday, packaging was destroyed but the contents were fine. Would probably order again.",
+    "My partner and I have had this exact argument about four times now and we still haven’t reached anything like a conclusion.",
+    "Sure, but that assumes people are reading the terms, and I have never in my life met anyone who reads the terms.",
+    "The soundtrack alone is worth the price. I still put it on when I’m working and I finished the game back in 2019.",
+    "Weirdly enough the cheap one from the supermarket has outlasted both of the expensive ones I bought before it.",
+    "I gave this a proper go for a month. Some of it stuck, most of it didn’t, and honestly that’s still a win.",
+    "It’s not that the rules are bad, it’s that they’re enforced completely at random depending on who happens to be working.",
+    "Every single time I think I’ve understood the timeline, someone posts a screenshot that makes me think I’ve understood nothing at all.",
+    "Take the train if you can. The drive isn’t bad in theory but you will spend an hour of it staring at the same roundabout.",
+    "She told me she’d call back within two working days and that was, checking my notes here, roughly five weeks ago.",
+    "As someone who did this for a living for a decade: the answer is almost always more sleep and slightly less coffee.",
+    "Honestly the thing nobody tells you is how much of the work is just waiting around for someone else to reply to an email.",
+    "I’d hold off until after the sales. Prices on that model have dropped every January for the last three years running.",
+    "Ha, this is exactly what happened to me last month.",
+    "I keep meaning to cancel it… and then every month I don’t, and another payment quietly goes out.",
+    "The recipe works — I’ve made it twice — but you have to halve the sugar unless you actively enjoy toothache.",
+    "They kept calling it a “minor delay” while people slept on the floor of the terminal for two nights.",
+    "I want to push back on the framing a little, because I think the comparison only works if you ignore the fact that one of these was built over fifteen years with public money and the other has existed for about eighteen months and still doesn’t have a working search box.",
+]
+
+
+def test_quality_gate_accepts_ordinary_human_comments():
+    # Calibration, not regression: the gate is only useful if the rate at which
+    # it rejects human writing is close to zero.
+    assert len(HUMAN_COMMENT_CORPUS) >= 40
+    rejected = [
+        text
+        for text in HUMAN_COMMENT_CORPUS
+        if not quality_pass(
+            repetition_metrics(text),
+            max_repetition_ratio=0.65,
+            max_single_token_share=0.35,
+        )
+    ]
+    rejection_rate = len(rejected) / len(HUMAN_COMMENT_CORPUS)
+    assert rejection_rate < 0.05, f"gate rejected {len(rejected)} human comments: {rejected}"
+
+
+def test_quality_gate_calibration_regressions_stay_fixed():
+    def passes(text: str) -> bool:
+        return quality_pass(
+            repetition_metrics(text),
+            max_repetition_ratio=0.65,
+            max_single_token_share=0.35,
+        )
+
+    # A typographic apostrophe was 30 of the non-ASCII codepoints in the audited
+    # rejections, and a repeated "of the" was the single largest rejection cause.
+    assert passes("I don’t think that’s the point anybody was actually making here.")
+    assert passes("The end of the film undercuts the whole point of the book, which is a shame.")
+
+    # Genuine breakage still fails.
+    assert not passes("The ending was quiet and it stayed with me for a� while afterwards.")
+    assert not passes(
+        "<think>The user wants a movie comment.</think> The ending was quiet and it stayed with me."
+    )
+
+
 def make_capacity_trial(payload_bits: int, success: bool, word_count: int) -> CapacityTrialResult:
     return CapacityTrialResult(
         payload_bits=payload_bits,
