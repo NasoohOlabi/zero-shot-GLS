@@ -129,6 +129,7 @@ class LlamaServerModel:
             "temperature": float(temperature),
             "logprobs": int(logprobs or self.cfg.logprobs),
             "seed": int(self.cfg.seed),
+            "cache_prompt": False,
         }
         last_err: Exception | None = None
         tlp = []
